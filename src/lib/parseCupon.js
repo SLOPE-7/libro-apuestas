@@ -33,6 +33,13 @@ const num = t => {
 const redondea = v => (v == null ? null : Math.round(v * 100) / 100)
 
 const ES_PARTIDO   = /\s+vs\.?\s+/i
+/* Béisbol: "Zachary Wheeler (Mano: D) vs. Martinez, Nick (Mano: D)" también
+   lleva "vs.", pero son los lanzadores abridores, no el partido. Sin esto el
+   cupón de MLB se leía con el doble de patas y la cuota caía en la línea
+   equivocada. Se guarda aparte: el abridor es el dato que más pesa en MLB. */
+const ES_LANZADORES = /\(\s*mano\s*:\s*[di]\s*\)/i
+/* "• pago anticipado" y similares son avisos de la casa, no parte del pick. */
+const COLETILLA = /\s*[•·]\s*(pago anticipado|cash ?out|early ?payout).*$/i
 const SOLO_NUMERO  = /^[\d]+(?:[.,]\d+)*$|^[.,]\d+$/
 const FECHA        = /(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\s*[•·|-]?\s*(\d{1,2}):(\d{2})/
 const PREFIJO_LIGA = /^.*?\d{1,2}\/\d{1,2}\s*[•·]?\s*\d{1,2}:\d{2}\s*/
@@ -79,7 +86,7 @@ function inicioDe(linea) {
 
 function partirMercado(texto) {
   const t = texto.replace(/^BetBuilder\s*:\s*/i, '')
-                 .replace(/[•·]\s*pago anticipado/i, '')
+                 .replace(COLETILLA, '')
                  .trim()
   const i = t.indexOf(':')
   if (i === -1) return { tipo: 'Otro', seleccion: t }
@@ -147,6 +154,12 @@ export function parseCupon(texto = '') {
     // "L 10.00" suelto = monto ; número suelto tras el monto = cuota total
     const conL = linea.match(/^L\s*([\d.,]+)$/i)
     if (conL) { stakePie = stakePie ?? num(conL[1]); cerrar(); continue }
+
+    // lanzadores: pertenecen al partido que ya venía, no abren uno nuevo
+    if (ES_LANZADORES.test(linea)) {
+      if (actual) { actual.lanzadores = linea.replace(/\s+/g, ' ').trim(); continue }
+      continue
+    }
 
     if (ES_PARTIDO.test(linea)) {
       cerrar()
