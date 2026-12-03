@@ -304,8 +304,36 @@ Responde SOLO con un objeto JSON válido, sin texto antes ni después:
   "aviso": "el riesgo principal de este análisis"
 }`
 
+/* KAL SECURITY: solo usuarios con sesión válida de Supabase pueden gastar la
+   clave de Anthropic. Se verifica el token contra Supabase Auth en el servidor;
+   opcionalmente se limita a una lista de correos (ALLOWED_EMAILS). */
+async function usuarioAutorizado(req) {
+  const base = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
+  const anon = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
+  if (!base || !anon) return { ok: false, status: 503, error: 'Servidor sin configuración de Supabase' }
+  const auth = String(req.headers.authorization || '')
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+  if (!token || token.length > 4096) return { ok: false, status: 401, error: 'Inicia sesión para analizar' }
+  try {
+    const r = await fetch(base.replace(/\/$/, '') + '/auth/v1/user', {
+      headers: { apikey: anon, authorization: 'Bearer ' + token }
+    })
+    if (!r.ok) return { ok: false, status: 401, error: 'Sesión no válida o vencida' }
+    const u = await r.json()
+    const permitidos = String(process.env.ALLOWED_EMAILS || '')
+      .split(',').map(x => x.trim().toLowerCase()).filter(Boolean)
+    if (permitidos.length && !permitidos.includes(String(u.email || '').toLowerCase()))
+      return { ok: false, status: 403, error: 'Usuario no autorizado' }
+    return { ok: true, user: u }
+  } catch {
+    return { ok: false, status: 503, error: 'No se pudo verificar la sesión' }
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
+  const acceso = await usuarioAutorizado(req)
+  if (!acceso.ok) return res.status(acceso.status).json({ error: acceso.error })
   if (!process.env.ANTHROPIC_API_KEY)
     return res.status(500).json({ error: 'Falta ANTHROPIC_API_KEY en las variables de entorno' })
 
