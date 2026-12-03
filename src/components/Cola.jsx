@@ -362,9 +362,13 @@ export default function Cola({ toast }) {
       setItems(l => l.map(x => (x.id === it.id ? { ...x, estado: 'analizando' } : x)))
 
       try {
+        const { data: { session } } = await supabase.auth.getSession()
         const r = await fetch('/api/analizar', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer ' + (session?.access_token || '')
+          },
           body: JSON.stringify({
             partido: `${it.local} vs ${it.visitante}`,
             competicion: it.competicion || '',
